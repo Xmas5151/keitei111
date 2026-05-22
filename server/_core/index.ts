@@ -36,6 +36,41 @@ async function startServer() {
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   registerStorageProxy(app);
   registerOAuthRoutes(app);
+
+  // 支付截图上传接口
+  app.post("/api/upload-payment", async (req, res) => {
+    try {
+      const { storagePut } = await import("../storage");
+      const chunks: Buffer[] = [];
+      
+      req.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      
+      req.on("end", async () => {
+        try {
+          const fileBuffer = Buffer.concat(chunks);
+          const contentType = req.headers["content-type"] || "image/jpeg";
+          const mod = await import("../storage");
+          const result = await mod.storagePut(
+            `payment-screenshots/${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            fileBuffer,
+            contentType
+          );
+          res.json({ url: result.url, key: result.key });
+        } catch (err: any) {
+          res.status(500).json({ error: err?.message || "上传失败" });
+        }
+      });
+      
+      req.on("error", (err: any) => {
+        res.status(400).json({ error: err?.message || "请求错误" });
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "服务器错误" });
+    }
+  });
+
   // tRPC API
   app.use(
     "/api/trpc",
