@@ -723,7 +723,7 @@ export default function InterviewService() {
                 面试辅导服务
               </h1>
               <p className="text-sm" style={{ color: "var(--gray-500)" }}>
-                面试稿梅理 \u00b7 模拟面试，每所大学每学部合计限–2次免费 \u00b7 纯日语交流
+                面试稿梅理 · 模拟面试，每所大学每学部合计2次免费 · 纯日语交流
               </p>
             </div>
           </div>
