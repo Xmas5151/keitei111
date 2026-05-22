@@ -2,54 +2,63 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
 import { Route, Switch } from "wouter";
-import { lazy, Suspense } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import Navbar from "./components/Navbar";
+import Footer from "./components/Footer";
 import Home from "./pages/Home";
-
-// Lazy load pages for better performance
-const Universities = lazy(() => import("./pages/Universities"));
-const ApplicationTimeline = lazy(() => import("./pages/ApplicationTimeline"));
-const ExamGuide = lazy(() => import("./pages/ExamGuide"));
-const ApplicationChecklist = lazy(() => import("./pages/ApplicationChecklist"));
-const WritingService = lazy(() => import("./pages/WritingService"));
-const InterviewCoaching = lazy(() => import("./pages/InterviewCoaching"));
-const MyServices = lazy(() => import("./pages/MyServices"));
-const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+import Universities from "./pages/Universities";
+import Exams from "./pages/Exams";
+import Schedule from "./pages/Schedule";
+import Checklist from "./pages/Checklist";
+import WritingService from "./pages/WritingService";
+import InterviewService from "./pages/InterviewService";
+import MyProgress from "./pages/MyProgress";
+import MyBookings from "./pages/MyBookings";
+import MyServices from "./pages/MyServices";
+import AdminDashboard from "./pages/AdminDashboard";
+import AdminLogin from "./pages/AdminLogin";
 
 function Router() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center min-h-screen">加载中...</div>}>
-      <Switch>
-        <Route path={"/"} component={Home} />
-        <Route path={"/universities"} component={Universities} />
-        <Route path={"/application-timeline"} component={ApplicationTimeline} />
-        <Route path={"/exam-guide"} component={ExamGuide} />
-        <Route path={"/application-checklist"} component={ApplicationChecklist} />
-        <Route path={"/writing-service"} component={WritingService} />
-        <Route path={"/interview-coaching"} component={InterviewCoaching} />
-        <Route path={"/my-services"} component={MyServices} />
-        <Route path={"/admin"} component={AdminDashboard} />
-        <Route path={"/404"} component={NotFound} />
-        {/* Final fallback route */}
-        <Route component={NotFound} />
-      </Switch>
-    </Suspense>
+    <Switch>
+      {/* 管理员登录：账号密码登录页，独立布局 */}
+      <Route path={"/admin-login"} component={AdminLogin} />
+      {/* 管理员后台：账号密码保护，查看所有学员进度，独立布局 */}
+      <Route path={"/admin"} component={AdminDashboard} />
+      {/* 公共页面：统一 Navbar + Footer 布局 */}
+      <Route>
+        {() => (
+          <div className="flex flex-col min-h-screen">
+            <Navbar />
+            <main className="flex-1 pt-[68px]">
+              <Switch>
+                <Route path={"/"} component={Home} />
+                <Route path={"/universities"} component={Universities} />
+                <Route path={"/exams"} component={Exams} />
+                <Route path={"/schedule"} component={Schedule} />
+                <Route path={"/checklist"} component={Checklist} />
+                <Route path={"/writing-service"} component={WritingService} />
+                <Route path={"/interview-service"} component={InterviewService} />
+                <Route path={"/my-progress"} component={MyProgress} />
+                <Route path={"/my-bookings"} component={MyBookings} />
+                <Route path={"/my-services"} component={MyServices} />
+                <Route path={"/404"} component={NotFound} />
+                <Route component={NotFound} />
+              </Switch>
+            </main>
+            <Footer />
+          </div>
+        )}
+      </Route>
+    </Switch>
   );
 }
-
-// NOTE: About Theme
-// - First choose a default theme according to your design style (dark or light bg), than change color palette in index.css
-//   to keep consistent foreground/background color across components
-// - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
 
 function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider
-        defaultTheme="light"
-        // switchable
-      >
+      <ThemeProvider defaultTheme="light">
         <TooltipProvider>
           <Toaster />
           <Router />

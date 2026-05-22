@@ -1,7 +1,7 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, uniqueIndex, index } from "drizzle-orm/mysql-core";
+import { int, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
 
 /**
- * 核心用户表，支持 OAuth 认证与角色权限
+ * Core user table backing auth flow.
  */
 export const users = mysqlTable("users", {
   id: int("id").autoincrement().primaryKey(),
@@ -18,160 +18,68 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
-/**
- * 院校库表（415 所大学）
- */
-export const universities = mysqlTable("universities", {
+// ─── 志望理由书修改申请表 ───────────────────────────────────────────────────────
+export const writingSubmissions = mysqlTable("writingSubmissions", {
   id: int("id").autoincrement().primaryKey(),
-  name: varchar("name", { length: 200 }).notNull().unique(),
-  type: mysqlEnum("type", ["国立", "公立", "私立"]).notNull(),
-  region: mysqlEnum("region", ["北海道", "东北", "关东", "中部", "关西", "中国", "四国", "九州"]).notNull(),
-  tier: mysqlEnum("tier", ["顶尖", "高等级", "中位校", "保底校"]).notNull(),
-  createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, (t) => ({
-  typeIdx: index("idx_university_type").on(t.type),
-  regionIdx: index("idx_university_region").on(t.region),
-  tierIdx: index("idx_university_tier").on(t.tier),
-}));
-
-export type University = typeof universities.$inferSelect;
-export type InsertUniversity = typeof universities.$inferInsert;
-
-/**
- * 学部表（1410 条学部数据）
- */
-export const departments = mysqlTable("departments", {
-  id: int("id").autoincrement().primaryKey(),
-  universityId: int("universityId").notNull(),
-  universityName: varchar("universityName", { length: 200 }).notNull(),
-  faculty: varchar("faculty", { length: 200 }).notNull(),
-  dept: varchar("dept", { length: 200 }).notNull(),
-  batch: varchar("batch", { length: 100 }),
-  examType: varchar("examType", { length: 100 }),
-  ejuJapanese: varchar("ejuJapanese", { length: 50 }),
-  ejuMath: varchar("ejuMath", { length: 50 }),
-  ejuSocial: varchar("ejuSocial", { length: 50 }),
-  ejuSessions: varchar("ejuSessions", { length: 100 }),
-  englishReq: varchar("englishReq", { length: 100 }),
-  motivationLetter: varchar("motivationLetter", { length: 100 }),
-  scoreMin: int("scoreMin"),
-  scoreMid: int("scoreMid"),
-  jpMin: int("jpMin"),
-  jpMid: int("jpMid"),
-  notes: text("notes"),
-  createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, (t) => ({
-  univIdx: index("idx_department_university").on(t.universityId),
-  univNameIdx: index("idx_department_univName").on(t.universityName),
-  facultyIdx: index("idx_department_faculty").on(t.faculty),
-}));
-
-export type Department = typeof departments.$inferSelect;
-export type InsertDepartment = typeof departments.$inferInsert;
-
-/**
- * 出愿时间表（2026 年度各院校关键日期）
- */
-export const applicationTimeline = mysqlTable("applicationTimeline", {
-  id: int("id").autoincrement().primaryKey(),
-  universityId: int("universityId").notNull(),
-  universityName: varchar("universityName", { length: 200 }).notNull(),
-  type: mysqlEnum("type", ["国立", "公立", "私立"]).notNull(),
-  region: mysqlEnum("region", ["北海道", "东北", "关东", "中部", "关西", "中国", "四国", "九州"]).notNull(),
-  tier: mysqlEnum("tier", ["顶尖", "高等级", "中位校", "保底校"]).notNull(),
-  applicationStartOnline: varchar("applicationStartOnline", { length: 20 }),
-  applicationEndOnline: varchar("applicationEndOnline", { length: 20 }),
-  applicationStartDoc: varchar("applicationStartDoc", { length: 20 }),
-  applicationEndDoc: varchar("applicationEndDoc", { length: 20 }),
-  faculty: varchar("faculty", { length: 200 }),
-  dept: varchar("dept", { length: 200 }),
-  examDate: varchar("examDate", { length: 20 }),
-  interviewDate: varchar("interviewDate", { length: 20 }),
-  resultDate: varchar("resultDate", { length: 20 }),
-  recruitmentUrl: text("recruitmentUrl"),
-  recruitmentYear: varchar("recruitmentYear", { length: 20 }),
-  createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, (t) => ({
-  univIdx: index("idx_timeline_university").on(t.universityId),
-  univNameIdx: index("idx_timeline_univName").on(t.universityName),
-  deadlineIdx: index("idx_timeline_deadline").on(t.applicationEndOnline),
-}));
-
-export type ApplicationTimeline = typeof applicationTimeline.$inferSelect;
-export type InsertApplicationTimeline = typeof applicationTimeline.$inferInsert;
-
-/**
- * 志望理由书修改订单表
- * 支持普通修改（免费）和加急修改（¥5,000）
- */
-export const writingServiceOrders = mysqlTable("writingServiceOrders", {
-  id: int("id").autoincrement().primaryKey(),
-  userId: int("userId"),
   name: varchar("name", { length: 100 }).notNull(),
   wechat: varchar("wechat", { length: 100 }).notNull(),
   phone: varchar("phone", { length: 30 }).notNull(),
   university: varchar("university", { length: 200 }).notNull(),
   faculty: varchar("faculty", { length: 200 }).notNull(),
-  serviceType: mysqlEnum("serviceType", ["normal", "urgent"]).default("normal").notNull(),
-  deadline: varchar("deadline", { length: 20 }).notNull(),
+  serviceType: varchar("serviceType", { length: 20 }).default("normal").notNull(),
+  deadline: varchar("deadline", { length: 50 }).notNull(),
   essayContent: text("essayContent").notNull(),
   notes: text("notes"),
   isPaid: int("isPaid").default(0).notNull(),
+  /** 加急修改缴费截图 S3 URL */
   paymentScreenshotUrl: text("paymentScreenshotUrl"),
+  /** 加急修改付款状态: unpaid=未付款, pending_review=待审批, approved=已审批通过, rejected=已驳回 */
   paymentStatus: mysqlEnum("paymentStatus", ["unpaid", "pending_review", "approved", "rejected"]).default("unpaid").notNull(),
+  /**
+   * 交付状态（学员可见）:
+   * pending_payment  = 待付款（加急未上传截图）
+   * pending_review   = 审批中（加急已上传截图，等待管理员审批）
+   * approved         = 审批完成（加急已通过，即将开始修改）
+   * in_progress      = 修改中（普通/加急均在此状态）
+   * delivered        = 已交付
+   */
   deliveryStatus: mysqlEnum("deliveryStatus", ["pending_payment", "pending_review", "approved", "in_progress", "delivered"]).default("in_progress").notNull(),
   status: mysqlEnum("status", ["pending", "reviewing", "done"]).default("pending").notNull(),
   adminNotes: text("adminNotes"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-}, (t) => ({
-  userIdx: index("idx_writing_user").on(t.userId),
-  wechatIdx: index("idx_writing_wechat").on(t.wechat),
-  univIdx: index("idx_writing_university").on(t.university),
-  statusIdx: index("idx_writing_status").on(t.status),
-}));
+});
+export type WritingSubmission = typeof writingSubmissions.$inferSelect;
+export type InsertWritingSubmission = typeof writingSubmissions.$inferInsert;
 
-export type WritingServiceOrder = typeof writingServiceOrders.$inferSelect;
-export type InsertWritingServiceOrder = typeof writingServiceOrders.$inferInsert;
-
-/**
- * 面试辅导预约表
- * 支持面试稿梳理与模拟面试，每个微信号+大学+学部组合最多 2 次免费
- */
-export const interviewCoachingOrders = mysqlTable("interviewCoachingOrders", {
+// ─── 面试辅导预约表 ────────────────────────────────────────────────────────────
+export const interviewBookings = mysqlTable("interviewBookings", {
   id: int("id").autoincrement().primaryKey(),
-  userId: int("userId"),
   name: varchar("name", { length: 100 }).notNull(),
   wechat: varchar("wechat", { length: 100 }).notNull(),
   phone: varchar("phone", { length: 30 }).notNull(),
   university: varchar("university", { length: 200 }).notNull(),
   faculty: varchar("faculty", { length: 200 }).notNull(),
-  interviewDate: varchar("interviewDate", { length: 20 }).notNull(),
-  coachingDate: varchar("coachingDate", { length: 20 }).notNull(),
+  interviewDate: varchar("interviewDate", { length: 50 }).notNull(),
+  coachingDate: varchar("coachingDate", { length: 50 }).notNull(),
   serviceType: varchar("serviceType", { length: 50 }).notNull(),
   scriptContent: text("scriptContent"),
   notes: text("notes"),
-  interviewMode: mysqlEnum("interviewMode", ["online", "offline"]).default("online").notNull(),
+  /** online = 线上（Lark会议），offline = 线下 */
+  interviewMode: varchar("interviewMode", { length: 20 }).default("online").notNull(),
+  /** 学员提交的5个可用时间段，JSON 字符串存储 */
   availableTimes: text("availableTimes"),
+  /** 管理员填写的 Lark 会议链接（线上时使用） */
   larkMeetingUrl: text("larkMeetingUrl"),
   isPaid: int("isPaid").default(0).notNull(),
   status: mysqlEnum("status", ["pending", "reviewing", "done"]).default("pending").notNull(),
   adminNotes: text("adminNotes"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-}, (t) => ({
-  userIdx: index("idx_interview_user").on(t.userId),
-  wechatIdx: index("idx_interview_wechat").on(t.wechat),
-  univIdx: index("idx_interview_university").on(t.university),
-  statusIdx: index("idx_interview_status").on(t.status),
-}));
+});
 
-export type InterviewCoachingOrder = typeof interviewCoachingOrders.$inferSelect;
-export type InsertInterviewCoachingOrder = typeof interviewCoachingOrders.$inferInsert;
+export type InterviewBooking = typeof interviewBookings.$inferSelect;
+export type InsertInterviewBooking = typeof interviewBookings.$inferInsert;
 
-/**
- * 学员出愿学校绑定表（用于时间轴提醒）
- */
+// ─── 学员出愿学校绑定表 ────────────────────────────────────────────────────────
 export const studentSchools = mysqlTable("studentSchools", {
   id: int("id").autoincrement().primaryKey(),
   wechat: varchar("wechat", { length: 100 }).notNull(),
@@ -179,20 +87,17 @@ export const studentSchools = mysqlTable("studentSchools", {
   university: varchar("university", { length: 200 }).notNull(),
   faculty: varchar("faculty", { length: 200 }).notNull(),
   notes: text("notes"),
+  /** 1 = 已开启提醒, 0 = 未开启 */
   reminderEnabled: int("reminderEnabled").default(0).notNull(),
+  /** Heartbeat 任务 UID，用于更新/删除定时任务 */
   reminderTaskUid: varchar("reminderTaskUid", { length: 65 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, (t) => ({
-  wechatIdx: index("idx_student_wechat").on(t.wechat),
-  univIdx: index("idx_student_university").on(t.university),
-}));
+});
 
 export type StudentSchool = typeof studentSchools.$inferSelect;
 export type InsertStudentSchool = typeof studentSchools.$inferInsert;
 
-/**
- * 出愿清单勾选状态表
- */
+// ─── 出愿清单勾选状态表 ────────────────────────────────────────────────────────
 export const checklistProgress = mysqlTable("checklistProgress", {
   id: int("id").autoincrement().primaryKey(),
   wechat: varchar("wechat", { length: 100 }).notNull(),
@@ -207,3 +112,15 @@ export const checklistProgress = mysqlTable("checklistProgress", {
 
 export type ChecklistProgress = typeof checklistProgress.$inferSelect;
 export type InsertChecklistProgress = typeof checklistProgress.$inferInsert;
+
+// ─── 管理员账号表 ──────────────────────────────────────────────────────────────
+export const adminAccounts = mysqlTable("adminAccounts", {
+  id: int("id").autoincrement().primaryKey(),
+  username: varchar("username", { length: 64 }).notNull().unique(),
+  passwordHash: varchar("passwordHash", { length: 255 }).notNull(),
+  displayName: varchar("displayName", { length: 100 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  lastLoginAt: timestamp("lastLoginAt"),
+});
+
+export type AdminAccount = typeof adminAccounts.$inferSelect;

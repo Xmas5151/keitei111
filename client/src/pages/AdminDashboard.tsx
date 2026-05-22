@@ -1,311 +1,518 @@
-import { useState } from "react";
-import { useAuth } from "@/_core/hooks/useAuth";
+import { useState, useEffect } from "react";
+import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
+import {
+  ShieldCheck, Search, Users, BookOpen, Mic, LogOut,
+  ChevronDown, ChevronUp, CheckCircle2, Clock, AlertCircle,
+  GraduationCap, Building2, Zap, XCircle, Eye
+} from "lucide-react";
 
-export default function AdminDashboard() {
-  const { user } = useAuth();
-  const [selectedOrder, setSelectedOrder] = useState<any>(null);
-  const [adminNotes, setAdminNotes] = useState("");
-  const [deliveryStatus, setDeliveryStatus] = useState("");
-  const [larkMeetingUrl, setLarkMeetingUrl] = useState("");
+// ─── 状态标签 ─────────────────────────────────────────────────────────────────
 
-  const { data: writingOrders, isLoading: writingLoading } = trpc.admin.writingOrders.useQuery();
-  const { data: interviewOrders, isLoading: interviewLoading } = trpc.admin.interviewOrders.useQuery();
-  const updateWritingMutation = trpc.admin.updateWritingOrderStatus.useMutation();
-  const updateInterviewMutation = trpc.admin.updateInterviewOrderStatus.useMutation();
+const StatusBadge = ({ status }: { status: string }) => {
+  const map: Record<string, { label: string; className: string }> = {
+    pending: { label: "待处理", className: "bg-yellow-500/20 text-yellow-400 border-yellow-500/30" },
+    reviewing: { label: "审核中", className: "bg-blue-500/20 text-blue-400 border-blue-500/30" },
+    done: { label: "已完成", className: "bg-green-500/20 text-green-400 border-green-500/30" },
+  };
+  const s = map[status] ?? { label: status, className: "bg-slate-500/20 text-slate-400 border-slate-500/30" };
+  return <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs border ${s.className}`}>{s.label}</span>;
+};
 
-  // Check admin access
-  if (user?.role !== "admin") {
-    return (
-      <div className="min-h-screen bg-gray-50 py-8">
-        <div className="mx-auto max-w-4xl px-4">
-          <Card className="p-12 text-center">
-            <AlertCircle className="h-12 w-12 text-red-600 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">无权限访问</h1>
-            <p className="text-gray-600">你没有权限访问后台管理页面</p>
-          </Card>
+// ─── 付款状态标签 ─────────────────────────────────────────────────────────────
+const PaymentBadge = ({ status }: { status: string }) => {
+  const map: Record<string, { label: string; className: string }> = {
+    unpaid: { label: "未付款", className: "bg-slate-500/20 text-slate-400 border-slate-500/30" },
+    pending_review: { label: "待审批", className: "bg-amber-500/20 text-amber-400 border-amber-500/30" },
+    approved: { label: "已审批通过", className: "bg-green-500/20 text-green-400 border-green-500/30" },
+    rejected: { label: "已驳回", className: "bg-red-500/20 text-red-400 border-red-500/30" },
+  };
+  const s = map[status] ?? { label: status, className: "bg-slate-500/20 text-slate-400 border-slate-500/30" };
+  return <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs border ${s.className}`}>{s.label}</span>;
+};
+
+// ─── 加急审批列表组件 ─────────────────────────────────────────────────────────
+function UrgentApprovalPanel() {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const utils = trpc.useUtils();
+  const listQuery = trpc.admin.listWritingSubmissions.useQuery({
+    page: 1, pageSize: 50,
+  }, { refetchInterval: 30_000 });
+  const approveMutation = trpc.admin.approvePayment.useMutation({
+    onSuccess: (data, vars) => {
+      toast.success(vars.action === "approve" ? "已审批通过，学员将收到通知" : "已驳回缴费申请");
+      utils.admin.listWritingSubmissions.invalidate();
+    },
+    onError: (err) => toast.error(err.message || "操作失败"),
+  });
+
+  const pending = listQuery.data?.rows.filter(r => r.serviceType === "urgent" && r.paymentStatus === "pending_review") ?? [];
+  const approved = listQuery.data?.rows.filter(r => r.serviceType === "urgent" && r.paymentStatus === "approved") ?? [];
+  const rejected = listQuery.data?.rows.filter(r => r.serviceType === "urgent" && r.paymentStatus === "rejected") ?? [];
+
+  const renderRow = (w: NonNullable<typeof listQuery.data>["rows"][0], showActions: boolean) => (
+    <div key={w.id} className="bg-slate-700/40 rounded-xl p-4 border border-slate-600/30 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-white text-sm font-semibold">{w.name}</span>
+            <span className="text-slate-400 text-xs">{w.wechat}</span>
+            <PaymentBadge status={w.paymentStatus ?? "unpaid"} />
+          </div>
+          <p className="text-slate-400 text-xs mt-1">{w.university} · {w.faculty}</p>
+          <p className="text-slate-500 text-xs">截止：{w.deadline} · 提交：{new Date(w.createdAt).toLocaleDateString("zh-CN")}</p>
         </div>
+        {w.paymentScreenshotUrl && (
+          <button
+            onClick={() => setPreviewUrl(w.paymentScreenshotUrl!)}
+            className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border transition-all bg-slate-600/40 border-slate-500/50 text-slate-300 hover:border-blue-500/50 hover:text-blue-300"
+          >
+            <Eye className="w-3.5 h-3.5" />查看截图
+          </button>
+        )}
+      </div>
+      {showActions && (
+        <div className="flex items-center gap-2 pt-1">
+          <Button
+            size="sm"
+            className="h-7 text-xs bg-green-600 hover:bg-green-500 text-white border-0 gap-1"
+            disabled={approveMutation.isPending}
+            onClick={() => approveMutation.mutate({ id: w.id, action: "approve" })}
+          >
+            <CheckCircle2 className="w-3 h-3" />审批通过
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs border-red-500/50 text-red-400 hover:bg-red-500/10 bg-transparent gap-1"
+            disabled={approveMutation.isPending}
+            onClick={() => approveMutation.mutate({ id: w.id, action: "reject" })}
+          >
+            <XCircle className="w-3 h-3" />驳回
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* 截图预览弹窗 */}
+      {previewUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
+          onClick={() => setPreviewUrl(null)}
+        >
+          <div className="relative max-w-lg w-full mx-4" onClick={e => e.stopPropagation()}>
+            <img src={previewUrl} alt="缴费截图" className="w-full rounded-xl" />
+            <button
+              onClick={() => setPreviewUrl(null)}
+              className="absolute -top-3 -right-3 w-7 h-7 rounded-full bg-white text-slate-900 flex items-center justify-center text-sm font-bold shadow-lg"
+            >×</button>
+          </div>
+        </div>
+      )}
+      {/* 待审批 */}
+      <div>
+        <div className="flex items-center gap-2 mb-3">
+          <Zap className="w-4 h-4 text-amber-400" />
+          <h3 className="text-white font-semibold text-sm">待审批</h3>
+          {pending.length > 0 && (
+            <span className="w-5 h-5 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center font-bold">{pending.length}</span>
+          )}
+        </div>
+        {listQuery.isLoading ? (
+          <p className="text-slate-500 text-sm">加载中...</p>
+        ) : pending.length === 0 ? (
+          <p className="text-slate-600 text-sm">暂无待审批的加急申请</p>
+        ) : (
+          <div className="space-y-3">{pending.map(w => renderRow(w, true))}</div>
+        )}
+      </div>
+      {/* 已审批通过 */}
+      {approved.length > 0 && (
+        <div>
+          <div className="flex items-center gap-2 mb-3">
+            <CheckCircle2 className="w-4 h-4 text-green-400" />
+            <h3 className="text-white font-semibold text-sm">已审批通过 ({approved.length})</h3>
+          </div>
+          <div className="space-y-3">{approved.map(w => renderRow(w, false))}</div>
+        </div>
+      )}
+      {/* 已驳回 */}
+      {rejected.length > 0 && (
+        <div>
+          <div className="flex items-center gap-2 mb-3">
+            <XCircle className="w-4 h-4 text-red-400" />
+            <h3 className="text-white font-semibold text-sm">已驳回 ({rejected.length})</h3>
+          </div>
+          <div className="space-y-3">{rejected.map(w => renderRow(w, false))}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── 学员进度展开卡片 ─────────────────────────────────────────────────────────
+
+function StudentProgressCard({ wechat, name, schoolCount }: { wechat: string; name: string; schoolCount: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const [activeSchool, setActiveSchool] = useState<{ university: string; faculty: string } | null>(null);
+
+  const schoolsQuery = trpc.adminAuth.getStudentSchools.useQuery(
+    { wechat },
+    { enabled: expanded }
+  );
+
+  const writingQuery = trpc.adminAuth.getStudentWritingProgress.useQuery(
+    { wechat, university: activeSchool?.university ?? "", faculty: activeSchool?.faculty ?? "" },
+    { enabled: !!activeSchool }
+  );
+
+  const interviewQuery = trpc.adminAuth.getStudentInterviewProgress.useQuery(
+    { wechat, university: activeSchool?.university ?? "", faculty: activeSchool?.faculty ?? "" },
+    { enabled: !!activeSchool }
+  );
+
+  return (
+    <Card className="bg-slate-800/50 border-slate-700/50 hover:border-slate-600/50 transition-colors">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-full bg-red-600/20 border border-red-500/30 flex items-center justify-center">
+              <span className="text-red-400 font-bold text-sm">{name.charAt(0)}</span>
+            </div>
+            <div>
+              <p className="text-white font-medium text-sm">{name}</p>
+              <p className="text-slate-400 text-xs">微信：{wechat}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="text-slate-400 border-slate-600 text-xs">
+              {schoolCount} 所学校
+            </Badge>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setExpanded(!expanded)}
+              className="text-slate-400 hover:text-white h-8 px-2"
+            >
+              {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+
+      {expanded && (
+        <CardContent className="pt-0 border-t border-slate-700/50">
+          {schoolsQuery.isLoading ? (
+            <p className="text-slate-400 text-sm py-3 text-center">加载中...</p>
+          ) : schoolsQuery.data?.length === 0 ? (
+            <p className="text-slate-500 text-sm py-3 text-center">暂无绑定学校</p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              <p className="text-slate-400 text-xs font-medium mb-2">出愿学校列表</p>
+              <div className="flex flex-wrap gap-2">
+                {schoolsQuery.data?.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => setActiveSchool(
+                      activeSchool?.university === s.university && activeSchool?.faculty === s.faculty
+                        ? null
+                        : { university: s.university, faculty: s.faculty }
+                    )}
+                    className={`px-3 py-1.5 rounded-lg text-xs border transition-all ${
+                      activeSchool?.university === s.university && activeSchool?.faculty === s.faculty
+                        ? "bg-red-600/30 border-red-500/50 text-red-300"
+                        : "bg-slate-700/50 border-slate-600/50 text-slate-300 hover:border-slate-500"
+                    }`}
+                  >
+                    <span className="font-medium">{s.university}</span>
+                    <span className="text-slate-400 mx-1">·</span>
+                    <span>{s.faculty}</span>
+                  </button>
+                ))}
+              </div>
+
+              {activeSchool && (
+                <div className="mt-4 space-y-4">
+                  {/* 志望理由书进度 */}
+                  <div>
+                    <div className="flex items-center gap-2 mb-2">
+                      <BookOpen className="w-3.5 h-3.5 text-blue-400" />
+                      <span className="text-slate-300 text-xs font-medium">志望理由书修改记录</span>
+                      <span className="text-slate-500 text-xs">（{activeSchool.university} · {activeSchool.faculty}）</span>
+                    </div>
+                    {writingQuery.isLoading ? (
+                      <p className="text-slate-500 text-xs pl-5">加载中...</p>
+                    ) : writingQuery.data?.length === 0 ? (
+                      <p className="text-slate-600 text-xs pl-5">暂无提交记录</p>
+                    ) : (
+                      <div className="space-y-2 pl-5">
+                        {writingQuery.data?.map((w, i) => (
+                          <div key={w.id} className="bg-slate-700/40 rounded-lg p-3 border border-slate-600/30">
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="text-slate-300 text-xs">第 {i + 1} 次提交</span>
+                              <StatusBadge status={w.status} />
+                            </div>
+                            <p className="text-slate-400 text-xs">截止：{w.deadline}</p>
+                            {w.adminNotes && (
+                              <p className="text-yellow-400/80 text-xs mt-1">备注：{w.adminNotes}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 面试辅导进度 */}
+                  <div>
+                    <div className="flex items-center gap-2 mb-2">
+                      <Mic className="w-3.5 h-3.5 text-purple-400" />
+                      <span className="text-slate-300 text-xs font-medium">面试辅导预约记录</span>
+                    </div>
+                    {interviewQuery.isLoading ? (
+                      <p className="text-slate-500 text-xs pl-5">加载中...</p>
+                    ) : interviewQuery.data?.length === 0 ? (
+                      <p className="text-slate-600 text-xs pl-5">暂无预约记录</p>
+                    ) : (
+                      <div className="space-y-2 pl-5">
+                        {interviewQuery.data?.map((iv, i) => (
+                          <div key={iv.id} className="bg-slate-700/40 rounded-lg p-3 border border-slate-600/30">
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="text-slate-300 text-xs">
+                                第 {i + 1} 次 · {iv.serviceType === "script" ? "面试稿梳理" : "模拟面试"}
+                              </span>
+                              <StatusBadge status={iv.status} />
+                            </div>
+                            <p className="text-slate-400 text-xs">面试日期：{iv.interviewDate}</p>
+                            <p className="text-slate-400 text-xs">辅导日期：{iv.coachingDate}</p>
+                            {iv.adminNotes && (
+                              <p className="text-yellow-400/80 text-xs mt-1">备注：{iv.adminNotes}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+// ─── 主页面 ───────────────────────────────────────────────────────────────────
+
+export default function AdminDashboardNew() {
+  const [, navigate] = useLocation();
+  const [keyword, setKeyword] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+
+  // 验证管理员 session
+  const meQuery = trpc.adminAuth.me.useQuery(undefined, { retry: false });
+  const logoutMutation = trpc.adminAuth.logout.useMutation({
+    onSuccess: () => {
+      toast.success("已退出登录");
+      navigate("/admin-login");
+    },
+  });
+
+  // 未登录时跳转
+  useEffect(() => {
+    if (!meQuery.isLoading && meQuery.data === null) {
+      navigate("/admin-login");
+    }
+  }, [meQuery.isLoading, meQuery.data, navigate]);
+
+  const studentsQuery = trpc.adminAuth.listStudents.useQuery(
+    { keyword: keyword || undefined },
+    { enabled: !!meQuery.data }
+  );
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    setKeyword(searchInput.trim());
+  };
+
+  if (meQuery.isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center">
+        <div className="text-slate-400 text-sm">验证身份中...</div>
       </div>
     );
   }
 
-  const handleUpdateOrder = async () => {
-    if (!selectedOrder) return;
+  if (!meQuery.data) return null;
 
-    try {
-      if (selectedOrder.type === "writing") {
-        await updateWritingMutation.mutateAsync({
-          orderId: selectedOrder.id,
-          status: selectedOrder.status,
-          deliveryStatus: deliveryStatus as any,
-          adminNotes,
-        });
-      } else {
-        await updateInterviewMutation.mutateAsync({
-          orderId: selectedOrder.id,
-          status: selectedOrder.status,
-          larkMeetingUrl,
-          adminNotes,
-        });
-      }
-      toast.success("订单已更新");
-      setSelectedOrder(null);
-      setAdminNotes("");
-      setDeliveryStatus("");
-      setLarkMeetingUrl("");
-    } catch (error: any) {
-      toast.error(error.message || "更新失败");
-    }
-  };
+  const admin = meQuery.data;
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
-      <div className="mx-auto max-w-7xl px-4">
-        <h1 className="text-3xl font-bold text-gray-900">后台管理</h1>
-        <p className="mt-2 text-gray-600">查看和处理所有订单</p>
+    <div className="min-h-screen bg-slate-900 text-white">
+      {/* 顶部导航 */}
+      <header className="border-b border-slate-800 bg-slate-900/95 backdrop-blur-sm sticky top-0 z-10">
+        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-red-600/20 border border-red-500/30 flex items-center justify-center">
+              <ShieldCheck className="w-4 h-4 text-red-400" />
+            </div>
+            <div>
+              <span className="text-white font-semibold text-sm">启程塾管理后台</span>
+              <span className="text-slate-500 text-xs ml-2">· 学员进度管理</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-slate-400 text-sm hidden sm:block">
+              {admin.displayName ?? admin.username}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => logoutMutation.mutate()}
+              className="text-slate-400 hover:text-white h-8 gap-1.5"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">退出</span>
+            </Button>
+          </div>
+        </div>
+      </header>
 
-        <Tabs defaultValue="writing" className="mt-8">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="writing">志望理由书修改订单</TabsTrigger>
-            <TabsTrigger value="interview">面试辅导订单</TabsTrigger>
+      {/* 主内容 */}
+      <main className="max-w-6xl mx-auto px-4 py-6">
+        {/* 统计卡片 */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-6">
+          <Card className="bg-slate-800/50 border-slate-700/50">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-blue-500/20 flex items-center justify-center">
+                  <Users className="w-4 h-4 text-blue-400" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold text-white">{studentsQuery.data?.length ?? "—"}</p>
+                  <p className="text-slate-400 text-xs">在册学员</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="bg-slate-800/50 border-slate-700/50">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-green-500/20 flex items-center justify-center">
+                  <GraduationCap className="w-4 h-4 text-green-400" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold text-white">
+                    {studentsQuery.data?.reduce((s, r) => s + r.schoolCount, 0) ?? "—"}
+                  </p>
+                  <p className="text-slate-400 text-xs">出愿学校总数</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="bg-slate-800/50 border-slate-700/50 col-span-2 sm:col-span-1">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-purple-500/20 flex items-center justify-center">
+                  <Building2 className="w-4 h-4 text-purple-400" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold text-white">
+                    {studentsQuery.data
+                      ? (studentsQuery.data.reduce((s, r) => s + r.schoolCount, 0) / Math.max(studentsQuery.data.length, 1)).toFixed(1)
+                      : "—"}
+                  </p>
+                  <p className="text-slate-400 text-xs">人均出愿学校</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+                {/* 标签页导航 */}
+        <Tabs defaultValue="students">
+          <TabsList className="bg-slate-800 border border-slate-700 mb-5">
+            <TabsTrigger value="students" className="data-[state=active]:bg-slate-700 data-[state=active]:text-white text-slate-400 gap-1.5">
+              <Users className="w-3.5 h-3.5" />学员进度
+            </TabsTrigger>
+            <TabsTrigger value="urgent" className="data-[state=active]:bg-amber-600 data-[state=active]:text-white text-slate-400 gap-1.5">
+              <Zap className="w-3.5 h-3.5" />加急审批
+            </TabsTrigger>
           </TabsList>
 
-          {/* Writing Orders */}
-          <TabsContent value="writing" className="space-y-6">
-            {writingLoading ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-              </div>
-            ) : writingOrders && writingOrders.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">用户</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">院校</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">服务类型</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">状态</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">提交时间</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {writingOrders?.map((order: any) => (
-                      <tr key={order.id} className="border-b hover:bg-gray-50">
-                        <td className="py-3 px-4 text-sm text-gray-900">{order.name}</td>
-                        <td className="py-3 px-4 text-sm text-gray-900">
-                          {order.university} - {order.faculty}
-                        </td>
-                        <td className="py-3 px-4 text-sm">
-                          <Badge variant="outline">
-                            {order.serviceType === "normal" ? "普通修改" : "加急修改"}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-4 text-sm">
-                          <Badge>{order.status}</Badge>
-                        </td>
-                        <td className="py-3 px-4 text-sm text-gray-600">
-                          {new Date(order.createdAt).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 px-4">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setSelectedOrder({ ...order, type: "writing" });
-                              setAdminNotes(order.adminNotes || "");
-                              setDeliveryStatus(order.deliveryStatus || "");
-                            }}
-                          >
-                            处理
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <Card className="p-12 text-center">
-                <p className="text-gray-600">暂无志望理由书修改订单</p>
-              </Card>
-            )}
-          </TabsContent>
-
-          {/* Interview Orders */}
-          <TabsContent value="interview" className="space-y-6">
-            {interviewLoading ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-              </div>
-            ) : interviewOrders && interviewOrders.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">用户</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">院校</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">服务类型</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">面试方式</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">状态</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">提交时间</th>
-                      <th className="text-left py-3 px-4 font-semibold text-gray-900">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {interviewOrders?.map((order: any) => (
-                      <tr key={order.id} className="border-b hover:bg-gray-50">
-                        <td className="py-3 px-4 text-sm text-gray-900">{order.name}</td>
-                        <td className="py-3 px-4 text-sm text-gray-900">
-                          {order.university} - {order.faculty}
-                        </td>
-                        <td className="py-3 px-4 text-sm">
-                          <Badge variant="outline">{order.serviceType}</Badge>
-                        </td>
-                        <td className="py-3 px-4 text-sm">
-                          {order.interviewMode === "online" ? "线上" : "线下"}
-                        </td>
-                        <td className="py-3 px-4 text-sm">
-                          <Badge>{order.status}</Badge>
-                        </td>
-                        <td className="py-3 px-4 text-sm text-gray-600">
-                          {new Date(order.createdAt).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 px-4">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setSelectedOrder({ ...order, type: "interview" });
-                              setAdminNotes(order.adminNotes || "");
-                              setLarkMeetingUrl(order.larkMeetingUrl || "");
-                            }}
-                          >
-                            处理
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <Card className="p-12 text-center">
-                <p className="text-gray-600">暂无面试辅导订单</p>
-              </Card>
-            )}
-          </TabsContent>
-        </Tabs>
-
-        {/* Order Details Dialog */}
-        <Dialog open={!!selectedOrder} onOpenChange={() => setSelectedOrder(null)}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>
-                {selectedOrder?.type === "writing" ? "志望理由书修改" : "面试辅导"}订单详情
-              </DialogTitle>
-            </DialogHeader>
-            {selectedOrder && (
-              <div className="space-y-6">
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div>
-                    <p className="text-sm font-medium text-gray-500">用户名</p>
-                    <p className="text-sm text-gray-900 mt-1">{selectedOrder.name}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-500">微信</p>
-                    <p className="text-sm text-gray-900 mt-1">{selectedOrder.wechat}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-500">电话</p>
-                    <p className="text-sm text-gray-900 mt-1">{selectedOrder.phone}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-500">院校</p>
-                    <p className="text-sm text-gray-900 mt-1">{selectedOrder.university}</p>
-                  </div>
-                </div>
-
-                {selectedOrder.type === "writing" && (
-                  <>
-                    <div>
-                      <p className="text-sm font-medium text-gray-500">志望理由书内容</p>
-                      <p className="text-sm text-gray-900 mt-1 p-3 bg-gray-50 rounded max-h-40 overflow-y-auto">
-                        {selectedOrder.essayContent}
-                      </p>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">交付状态</label>
-                      <select
-                        value={deliveryStatus}
-                        onChange={(e) => setDeliveryStatus(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-                      >
-                        <option value="">选择状态</option>
-                        <option value="pending_payment">待付款</option>
-                        <option value="pending_review">审批中</option>
-                        <option value="approved">已通过</option>
-                        <option value="in_progress">修改中</option>
-                        <option value="delivered">已交付</option>
-                      </select>
-                    </div>
-                  </>
-                )}
-
-                {selectedOrder.type === "interview" && (
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Lark 会议链接</label>
+          {/* 学员进度面板 */}
+          <TabsContent value="students">
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-white font-semibold flex items-center gap-2">
+                  <Users className="w-4 h-4 text-slate-400" />
+                  学员进度总览
+                </h2>
+                <form onSubmit={handleSearch} className="flex gap-2">
+                  <div className="relative">
+                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
                     <Input
-                      value={larkMeetingUrl}
-                      onChange={(e) => setLarkMeetingUrl(e.target.value)}
-                      placeholder="输入 Lark 会议链接..."
+                      placeholder="搜索姓名或微信号..."
+                      value={searchInput}
+                      onChange={(e) => setSearchInput(e.target.value)}
+                      className="pl-8 h-8 text-sm bg-slate-800 border-slate-700 text-white placeholder:text-slate-500 w-48 sm:w-64"
                     />
                   </div>
-                )}
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">管理员备注</label>
-                  <Textarea
-                    value={adminNotes}
-                    onChange={(e) => setAdminNotes(e.target.value)}
-                    placeholder="输入备注信息..."
-                    rows={4}
-                  />
-                </div>
-
-                <div className="flex gap-4">
-                  <Button variant="outline" onClick={() => setSelectedOrder(null)}>
-                    取消
+                  <Button type="submit" size="sm" variant="outline" className="h-8 border-slate-700 text-slate-300 hover:text-white bg-transparent">
+                    搜索
                   </Button>
-                  <Button
-                    className="flex-grow bg-blue-600 hover:bg-blue-700"
-                    onClick={handleUpdateOrder}
-                    disabled={selectedOrder?.type === "writing" ? updateWritingMutation.isPending : updateInterviewMutation.isPending}
-                  >
-                    {(selectedOrder?.type === "writing" ? updateWritingMutation.isPending : updateInterviewMutation.isPending) ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        更新中...
-                      </>
-                    ) : (
-                      "更新订单"
-                    )}
-                  </Button>
-                </div>
+                  {keyword && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 text-slate-400"
+                      onClick={() => { setKeyword(""); setSearchInput(""); }}
+                    >
+                      清除
+                    </Button>
+                  )}
+                </form>
               </div>
-            )}
-          </DialogContent>
-        </Dialog>
-      </div>
+              {studentsQuery.isLoading ? (
+                <div className="text-center py-12 text-slate-500 text-sm">加载学员数据中...</div>
+              ) : studentsQuery.data?.length === 0 ? (
+                <div className="text-center py-12">
+                  <Users className="w-10 h-10 text-slate-700 mx-auto mb-3" />
+                  <p className="text-slate-500 text-sm">
+                    {keyword ? `未找到"${keyword}"相关学员` : "暂无学员数据"}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {studentsQuery.data?.map((s) => (
+                    <StudentProgressCard
+                      key={s.wechat}
+                      wechat={s.wechat}
+                      name={s.name}
+                      schoolCount={s.schoolCount}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* 加急审批面板 */}
+          <TabsContent value="urgent">
+            <UrgentApprovalPanel />
+          </TabsContent>
+        </Tabs>
+      </main>
     </div>
   );
 }
