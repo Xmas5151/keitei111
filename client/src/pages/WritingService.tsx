@@ -756,7 +756,7 @@ export default function WritingService() {
                 志望理由书修改服务
               </h1>
               <p className="text-sm" style={{ color: "var(--gray-500)" }}>
-                专业修改语法表达、内容点评，助力合格志望校
+                专业修改语法表达、内容点评，助力合格志望校 · 辅导团队均为日籍博士老师
               </p>
             </div>
           </div>
