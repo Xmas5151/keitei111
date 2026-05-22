@@ -1,0 +1,27 @@
+# Japan Study OS - 迁移任务清单
+
+- [x] 迁移 drizzle/schema.ts（数据库表结构）
+- [x] 迁移 drizzle/relations.ts
+- [x] 迁移 server/routers.ts（tRPC 路由）
+- [x] 迁移 server/db.ts（数据库查询辅助函数）
+- [x] 迁移 server/storage.ts
+- [x] 迁移 shared/const.ts
+- [x] 迁移 shared/types.ts
+- [x] 迁移 shared/data.ts
+- [x] 迁移 client/src/App.tsx（路由配置）
+- [x] 迁移 client/src/index.css（全局样式）
+- [x] 迁移 client/src/pages/Home.tsx
+- [x] 迁移 client/src/pages/AdminDashboard.tsx
+- [x] 迁移 client/src/pages/ApplicationChecklist.tsx
+- [x] 迁移 client/src/pages/ApplicationTimeline.tsx
+- [x] 迁移 client/src/pages/ExamGuide.tsx
+- [x] 迁移 client/src/pages/InterviewCoaching.tsx
+- [x] 迁移 client/src/pages/MyServices.tsx
+- [x] 迁移 client/src/pages/NotFound.tsx
+- [x] 迁移 client/src/pages/Universities.tsx
+- [x] 迁移 client/src/pages/WritingService.tsx
+- [x] 迁移 client/src/pages/ComponentShowcase.tsx
+- [x] 执行数据库迁移（drizzle-kit generate + webdev_execute_sql）
+- [x] 验证 TypeScript 零错误（pnpm check）
+- [x] 运行 vitest 测试
+- [x] 创建 Checkpoint 并发布
